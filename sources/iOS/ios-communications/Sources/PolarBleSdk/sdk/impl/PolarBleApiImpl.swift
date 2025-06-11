@@ -2773,6 +2773,47 @@ extension PolarBleApiImpl: PolarBleApi  {
     }
 
 
+    /// Deletes ALL auto-sample data from the device regardless of date.
+    /// Port of the 6.13 fork bulk delete (5ef2a620+4c53cae1) to the 8.x async
+    /// idiom: no per-file date read (checkAutoSampleFile), strictly sequential
+    /// deletes, per-file error recovery, then empty directories deepest-first.
+    func deleteAllAutoSampleData(_ identifier: String) async throws {
+        let folderPath = "/U/0/AUTOS"
+        let condition: (_ p: String) -> Bool = { entry in
+            entry.contains(".BPB")
+        }
+        var deletedFiles = [String]()
+        for try await file in fileUtils.listFiles(identifier: identifier, folderPath: folderPath, condition: condition) {
+            BleLogger.trace("Bulk delete AUTOS file \(file)")
+            do {
+                _ = try await fileUtils.removeSingleFile(identifier: identifier, filePath: file)
+                deletedFiles.append(file)
+            } catch {
+                BleLogger.error("Failed to delete AUTOS file \(file): \(error)")
+            }
+        }
+        var directories = Set<String>()
+        for path in deletedFiles {
+            let indices = path.findIndices(lookable: "/")
+            var indexCount = 1
+            var currentDir = String(path[...indices[indices.count - indexCount]])
+            while currentDir != "/U/0/" {
+                directories.insert(currentDir)
+                indexCount += 1
+                if indexCount > indices.count { break }
+                currentDir = String(path[...indices[indices.count - indexCount]])
+            }
+        }
+        // Deepest paths first so child directories are removed before parents
+        for directory in directories.sorted(by: { $0.count > $1.count }) {
+            do {
+                try await fileUtils.deleteDataDirectory(identifier: identifier, directoryPath: directory)
+            } catch {
+                BleLogger.error("Failed to delete AUTOS directory \(directory): \(error)")
+            }
+        }
+    }
+
     func deleteTelemetryData(_ identifier: String) async throws {
         let condition: (_ p: String) -> Bool = { e in e.contains("^([A-Za-z]{3}[0-9]{1,3})") && e.contains("TRC") && e.contains(".BIN") }
         for try await file in fileUtils.listFiles(identifier: identifier, folderPath: "/", condition: condition) {

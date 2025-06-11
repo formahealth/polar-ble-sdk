@@ -530,6 +530,16 @@ public protocol PolarBleApi: PolarOfflineRecordingApi, PolarOnlineStreamingApi, 
     /// - Throws: See `PolarErrors` for possible errors invoked.
     ///
     func deleteDeviceDateFolders(_ identifier: String, fromDate: Date?, toDate: Date?) async throws
+
+    /// Deletes ALL auto-sample data from the device regardless of date.
+    /// Files are deleted sequentially to avoid BLE flooding; individual file
+    /// failures are logged and skipped so remaining files are still cleaned up.
+    ///
+    /// - Parameters:
+    ///   - identifier: Polar device ID or BT address
+    /// - Throws: See `PolarErrors` for possible errors invoked.
+    ///
+    func deleteAllAutoSampleData(_ identifier: String) async throws
     
     /// Delete telemetry data files from a device.
     ///
