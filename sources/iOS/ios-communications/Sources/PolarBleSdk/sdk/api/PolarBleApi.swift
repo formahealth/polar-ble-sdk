@@ -470,7 +470,17 @@ public protocol PolarBleApi: PolarOfflineRecordingApi, PolarOnlineStreamingApi, 
     /// @param until, Data will be deleted from device from history until this date.
     /// @return [Completable] emitting success or error
     func deleteStoredDeviceData(_ identifier: String, dataType: PolarStoredDataType.StoredDataType, until: Date?) -> Completable
-    
+
+    /// Delete all AUTO_SAMPLE files from a device without reading file contents.
+    /// This is significantly faster than deleteStoredDeviceData with AUTO_SAMPLE type,
+    /// because it skips downloading each file to check its date before deleting.
+    /// - Parameters:
+    ///   - identifier: Polar device id or UUID
+    /// - Returns: Completable stream
+    ///   - success: when all AUTOS files are deleted
+    ///   - onError: see `PolarErrors` for possible errors invoked
+    func deleteAllAutoSampleData(_ identifier: String) -> Completable
+
     /// Delete device date folders from a device.
     /// - Parameters:
     ///   - identifier: Polar device id or UUID

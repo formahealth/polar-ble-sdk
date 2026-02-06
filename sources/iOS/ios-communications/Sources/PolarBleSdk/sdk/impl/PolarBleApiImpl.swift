@@ -3963,7 +3963,47 @@ extension PolarBleApiImpl: PolarBleApi  {
                     }
             }).asCompletable()
     }
-    
+
+    func deleteAllAutoSampleData(_ identifier: String) -> Completable {
+        let folderPath = "/U/0/AUTOS"
+        let condition: (_ p: String) -> Bool = { entry in
+            entry.contains(".BPB")
+        }
+
+        return listFiles(identifier: identifier, folderPath: folderPath, condition: condition)
+            .flatMap { [self] file -> Single<String> in
+                BleLogger.trace("Bulk delete AUTOS file \(file)")
+                return removeSingleFile(identifier: identifier, filePath: file)
+                    .asCompletable()
+                    .andThen(Single.just(file))
+            }
+            .toArray()
+            .flatMap { files in
+                var deletedFiles = files.filter { !$0.isEmpty }
+                var directories: [String] = []
+                for path in deletedFiles {
+                    let indices = path.findIndices(lookable: "/")
+                    var indexCount = 1
+                    var currentDir = String(path[...indices[indices.count - indexCount]])
+                    while currentDir != "/U/0/" {
+                        directories.append(currentDir)
+                        indexCount += 1
+                        currentDir = String(path[...indices[indices.count - indexCount]])
+                    }
+                }
+                return Single.just(directories)
+            }
+            .asObservable()
+            .flatMap { directories in
+                Observable.from(directories)
+                    .enumerated()
+                    .concatMap { directory in
+                        return self.deleteDataDirectory(identifier: identifier, directoryPath: directory.element)
+                    }
+            }
+            .asCompletable()
+    }
+
     func deleteDeviceDateFolders(_ identifier: String, fromDate: Date?, toDate: Date?) -> Completable {
 
         let path = "/U/0/"
