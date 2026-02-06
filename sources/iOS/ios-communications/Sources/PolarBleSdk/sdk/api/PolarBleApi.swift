@@ -474,10 +474,13 @@ public protocol PolarBleApi: PolarOfflineRecordingApi, PolarOnlineStreamingApi, 
     /// Delete all AUTO_SAMPLE files from a device without reading file contents.
     /// This is significantly faster than deleteStoredDeviceData with AUTO_SAMPLE type,
     /// because it skips downloading each file to check its date before deleting.
+    /// Files are deleted sequentially to avoid BLE flooding. Individual file failures
+    /// are logged and skipped so remaining files are still cleaned up.
+    /// - Note: This is non-selective — it deletes ALL auto-samples regardless of date.
     /// - Parameters:
     ///   - identifier: Polar device id or UUID
     /// - Returns: Completable stream
-    ///   - success: when all AUTOS files are deleted
+    ///   - success: when all (or remaining) AUTOS files are deleted
     ///   - onError: see `PolarErrors` for possible errors invoked
     func deleteAllAutoSampleData(_ identifier: String) -> Completable
 

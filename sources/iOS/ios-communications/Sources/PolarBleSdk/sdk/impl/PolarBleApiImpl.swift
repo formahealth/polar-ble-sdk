@@ -3964,6 +3964,9 @@ extension PolarBleApiImpl: PolarBleApi  {
             }).asCompletable()
     }
 
+    /// Deletes ALL auto-sample data from the device regardless of date.
+    /// Files are deleted sequentially (concatMap) to avoid BLE flooding.
+    /// Individual file failures are logged and skipped so remaining files are still cleaned up.
     func deleteAllAutoSampleData(_ identifier: String) -> Completable {
         let folderPath = "/U/0/AUTOS"
         let condition: (_ p: String) -> Bool = { entry in
@@ -3971,34 +3974,38 @@ extension PolarBleApiImpl: PolarBleApi  {
         }
 
         return listFiles(identifier: identifier, folderPath: folderPath, condition: condition)
-            .flatMap { [self] file -> Single<String> in
+            .concatMap { [self] file -> Single<String> in
                 BleLogger.trace("Bulk delete AUTOS file \(file)")
                 return removeSingleFile(identifier: identifier, filePath: file)
                     .asCompletable()
                     .andThen(Single.just(file))
+                    .catch { error in
+                        BleLogger.error("Failed to delete AUTOS file \(file): \(error)")
+                        return Single.just("")
+                    }
             }
             .toArray()
             .flatMap { files in
-                var deletedFiles = files.filter { !$0.isEmpty }
-                var directories: [String] = []
+                let deletedFiles = files.filter { !$0.isEmpty }
+                var directories = Set<String>()
                 for path in deletedFiles {
                     let indices = path.findIndices(lookable: "/")
                     var indexCount = 1
                     var currentDir = String(path[...indices[indices.count - indexCount]])
                     while currentDir != "/U/0/" {
-                        directories.append(currentDir)
+                        directories.insert(currentDir)
                         indexCount += 1
                         currentDir = String(path[...indices[indices.count - indexCount]])
                     }
                 }
-                return Single.just(directories)
+                // Sort deepest paths first so child directories are removed before parents
+                return Single.just(Array(directories).sorted { $0.count > $1.count })
             }
             .asObservable()
-            .flatMap { directories in
+            .flatMap { [self] directories in
                 Observable.from(directories)
-                    .enumerated()
                     .concatMap { directory in
-                        return self.deleteDataDirectory(identifier: identifier, directoryPath: directory.element)
+                        return self.deleteDataDirectory(identifier: identifier, directoryPath: directory)
                     }
             }
             .asCompletable()
