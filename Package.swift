@@ -18,12 +18,8 @@ let package = Package(
         .target(
             name: "PolarBleSdk",
             dependencies: ["SwiftProtobuf", "RxSwift", "Zip"],
-            path: "Sources",
-            exclude: [
-                "iOSCommunications/Info.plist",
-                "PolarBleSdk/Info.plist",
-                "iOS/ios-communications/Tests",
-            ],
+            path: "sources/iOS/ios-communications/Sources",
+            exclude: ["iOSCommunications/Info.plist", "PolarBleSdk/Info.plist"],
             resources: [.process("iOSCommunications/Resources")]
         ),
     ]
