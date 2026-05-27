@@ -347,18 +347,11 @@ class CBDeviceSessionImpl: BleDeviceSession, CBPeripheralDelegate, BleAttributeT
         // MARK: Modification
         ///      This state occurs when the SDK factory reset fails. In this state, the iPhone cannot re-connect to Polar unless the user resets it using the pin button.
         ///      The `EncryptionInsufficient` notification is used to communicate to the user that they will need reset the Polar; and then "Forget Device" from bluetooth settings before re-establishing connection.
+        ///      NOTE (slim): the `uuidNotAllowed` re-discovery is handled natively by `handlePeripheralError(_:)` in SDK 8.0.0, so it is no longer duplicated here.
         if errorCode == CBError.Code.encryptionTimedOut.rawValue {
             NotificationCenter.default.post(name: .init("EncryptionInsufficient"), object: nil)
         }
-        
-        if errorCode == CBError.Code.uuidNotAllowed.rawValue {
-            BleLogger.trace("Special handling needed for security re-establish")
-            attNotifyQueue.removeAll()
-            serviceCount.set(0)
-            peripheral.discoverServices(nil)
-            return
-        }
-        
+
         if let serviceUuid = characteristic.service?.uuid, let client = fetchGattClient(serviceUuid) {
             if client.containsCharacteristic(characteristic.uuid) {
                 let isNotifying = errorCode == 0 ? characteristic.isNotifying : false
