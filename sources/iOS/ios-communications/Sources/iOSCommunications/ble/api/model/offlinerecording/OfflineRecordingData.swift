@@ -207,9 +207,53 @@ public struct OfflineRecordingData<DataType> {
         var pmdSetting: PmdSetting? = nil
         
         if (!settingBytes.isEmpty) {
-            pmdSetting  = try PmdSetting(settingBytes)
+            // OFFLINE-SCOPED real TLV decode of the recording file's own settings block.
+            // `PmdSetting.parsePmdSettingsData` is intentionally stubbed to `[:]` to protect
+            // the online stream-start path (issue #509); routing offline metadata through that
+            // stub left settings empty -> sampleRate 0 -> PmdTimeStampUtils throws on the first
+            // frame, and getOfflineRecord returned an empty PolarSensorSetting. Decoding here
+            // (only the offline read path) restores correct timestamps + the public settings,
+            // while the online path keeps using the safe stub.
+            let decoded = try parseOfflineSettingsData(settingBytes)
+            var setting = PmdSetting(decoded.reduce(into: [PmdSetting.PmdSettingType : UInt32]()) { acc, entry in
+                if let maxValue = entry.value.max() { acc[entry.key] = maxValue }  // guarded, never value.max()!
+            })
+            setting.settings = decoded
+            pmdSetting = setting
         }
         return (pmdSetting, offset + settingsLength)
+    }
+
+    /// Offline-only reimplementation of the globally-stubbed `PmdSetting.parsePmdSettingsData`.
+    /// Decodes the recording file's own settings TLV (sampleRate / resolution / range /
+    /// channels / factor) so offline reads compute correct timestamps and `getOfflineRecord`
+    /// returns populated settings. Scoped to the offline read path so the online stream-start
+    /// path keeps using the empty stub that protects against the issue #509 crash. Hardened vs
+    /// the stock decoder: unknown/oversized field sizes and out-of-bounds reads throw a
+    /// metadata-parse error instead of trapping.
+    private static func parseOfflineSettingsData(_ data: Data) throws -> [PmdSetting.PmdSettingType : Set<UInt32>] {
+        var offset = 0
+        var settings = [PmdSetting.PmdSettingType : Set<UInt32>]()
+        while (offset + 2) < data.count {
+            let type = PmdSetting.PmdSettingType(rawValue: data[offset]) ?? .unknown
+            offset += 1
+            let count = Int(data[offset])
+            offset += 1
+            guard let advanceStep = PmdSetting.mapTypeToFieldSize[type], advanceStep > 0, advanceStep <= 4 else {
+                throw OfflineRecordingError.offlineRecordingErrorMetaDataParseFailed(description: "Unknown or oversized PMD settings field size for \(type).")
+            }
+            var values = Set<UInt32>()
+            for _ in 0..<count {
+                guard offset + advanceStep <= data.count else {
+                    throw OfflineRecordingError.offlineRecordingErrorMetaDataParseFailed(description: "Broken PMD settings data.")
+                }
+                let value = data.subdata(in: offset..<(offset + advanceStep))
+                values.insert(UInt32(TypeUtils.convertArrayToUnsignedInt(value, offset: 0, size: advanceStep)))
+                offset += advanceStep
+            }
+            settings[type] = values
+        }
+        return settings
     }
     
     private static func parseSecurityInfo(securityInfoBytes: Data, secret: PmdSecret?) throws -> (PmdSecret, Int) {
