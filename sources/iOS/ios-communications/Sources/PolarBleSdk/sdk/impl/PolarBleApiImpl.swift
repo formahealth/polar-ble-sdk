@@ -1289,7 +1289,7 @@ extension PolarBleApiImpl: PolarBleApi  {
     
     func listOfflineRecordings(_ identifier: String) -> AsyncThrowingStream<PolarOfflineRecordingEntry, Error> {
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     let session = try self.serviceClientUtils.sessionFtpClientReady(identifier)
                     guard let client = session.fetchGattClient(BlePsFtpClient.PSFTP_SERVICE) as? BlePsFtpClient else {
@@ -1328,6 +1328,9 @@ extension PolarBleApiImpl: PolarBleApi  {
                     continuation.finish(throwing: error)
                 }
             }
+            // Custom (formahealth): cancelling the consumer must stop the PFTP walk
+            // (fetchRecursive checks Task cancellation per directory level).
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -2560,7 +2563,7 @@ extension PolarBleApiImpl: PolarBleApi  {
     func observeExerciseStatus(identifier: String) -> AsyncThrowingStream<PolarExerciseSession.ExerciseInfo, Error> {
         BleLogger.trace("Start observing exercise status notifications for \(identifier)")
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     let session = try self.serviceClientUtils.sessionFtpClientReady(identifier)
                     guard let client = session.fetchGattClient(BlePsFtpClient.PSFTP_SERVICE) as? BlePsFtpClient else {
@@ -2583,6 +2586,9 @@ extension PolarBleApiImpl: PolarBleApi  {
                     continuation.finish(throwing: PolarErrors.polarBleSdkInternalException(description: "Exercise status observation failed for \(identifier): \(error.localizedDescription)"))
                 }
             }
+            // Custom (formahealth): tear the inner task (and via waitNotification's
+            // onTermination, its BlockOperation) down when the consumer goes away.
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -3478,6 +3484,9 @@ extension PolarBleApiImpl: PolarBleApi  {
         operation.path = path
         let request = try operation.serializedData()
         do {
+            // Custom (formahealth): cooperative cancellation checkpoint — stops the
+            // recursive PFTP walk when the consuming stream/task is cancelled.
+            try Task.checkCancellation()
             let data = try await client.request(request)
             let dir = try Protocol_PbPFtpDirectory(serializedBytes: data as Data)
             var results: [(name: String, size: UInt64)] = []

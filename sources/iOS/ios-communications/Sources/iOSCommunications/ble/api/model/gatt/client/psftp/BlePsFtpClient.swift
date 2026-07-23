@@ -620,6 +620,10 @@ open class BlePsFtpClient: BleGattClientBase, @unchecked Sendable {
                     cont.finish(throwing: BlePsFtpException.operationCanceled)
                 }
             }
+            // Custom (formahealth): without this, cancelling the consuming task leaves the
+            // BlockOperation polling forever on the single-permit queue, so a re-subscribe
+            // enqueues behind a zombie and never starts.
+            cont.onTermination = { [weak block] _ in block?.cancel() }
             self.waitNotificationOperationQueue.addOperation(block)
         }
     }
