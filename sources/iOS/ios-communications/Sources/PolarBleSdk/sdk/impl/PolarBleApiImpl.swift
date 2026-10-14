@@ -2164,7 +2164,7 @@ extension PolarBleApiImpl: PolarBleApi  {
         logApiCall("observeExerciseStatus", ("identifier", identifier))
         BleLogger.trace("Start observing exercise status for \(identifier)")
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     let session = try self.serviceClientUtils.sessionFtpClientReady(identifier)
                     guard let client = session.fetchGattClient(BlePsFtpClient.PSFTP_SERVICE) as? BlePsFtpClient else {
@@ -2187,6 +2187,9 @@ extension PolarBleApiImpl: PolarBleApi  {
                     continuation.finish(throwing: PolarErrors.polarBleSdkInternalException(description: "Exercise status observation failed for \(identifier): \(error.localizedDescription)"))
                 }
             }
+            // Custom (formahealth): tear the inner task (and its waitNotification
+            // subscription) down when the consumer goes away.
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -2868,6 +2871,9 @@ extension PolarBleApiImpl: PolarBleApi  {
         operation.path = path
         let request = try operation.serializedData()
         do {
+            // Custom (formahealth): cooperative cancellation checkpoint — stops the
+            // recursive PFTP walk when the consuming stream/task is cancelled.
+            try Task.checkCancellation()
             let data = try await client.request(request)
             let dir = try Protocol_PbPFtpDirectory(serializedBytes: data as Data)
             var results: [(name: String, size: UInt64)] = []

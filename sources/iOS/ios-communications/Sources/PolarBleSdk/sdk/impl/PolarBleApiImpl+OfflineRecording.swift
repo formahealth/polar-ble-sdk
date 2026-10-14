@@ -73,7 +73,7 @@ extension PolarBleApiImpl {
     func listOfflineRecordings(_ identifier: String) -> AsyncThrowingStream<PolarOfflineRecordingEntry, Error> {
         logApiCall("listOfflineRecordings", ("identifier", identifier))
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     let session = try self.serviceClientUtils.sessionFtpClientReady(identifier)
                     guard let client = session.fetchGattClient(BlePsFtpClient.PSFTP_SERVICE) as? BlePsFtpClient else {
@@ -112,6 +112,9 @@ extension PolarBleApiImpl {
                     continuation.finish(throwing: error)
                 }
             }
+            // Custom (formahealth): cancelling the consumer must stop the PFTP walk
+            // (fetchRecursive checks Task cancellation per directory level).
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
